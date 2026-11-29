@@ -42,7 +42,7 @@ inside the package.
 FlutterGuard reads those layers and puts them into one readable report, so you can decide for
 yourself what deserves a closer look.
 
-It is free, open source, and it never sends your data anywhere.
+It is free and open source. The Android app never sends your data anywhere. The CLI has no scan upload; it can send one fixed usage event after a completed scan only if you explicitly opt in (see [docs/cli.md](docs/cli.md)).
 
 ## Screenshots
 
@@ -171,6 +171,11 @@ Reports stay in the app's private storage. The app has **no `INTERNET` permissio
 no analytics, no crash reporting and nothing to phone home. A report leaves the device only when
 you export it and pick a destination, and sensitive values stay masked unless you deliberately
 reveal them. Treat an export that contains them as sensitive.
+
+The CLI is a separate JVM tool with no scan-data upload. It may send one fixed
+usage event after a completed scan only if you opt in at an interactive prompt;
+CI and non-interactive runs never send, and `flutterguard analytics disable`
+revokes consent. See [docs/cli.md](docs/cli.md) for the exact body and fields.
 
 ## Contact
 

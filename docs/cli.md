@@ -76,6 +76,50 @@ they are never written to disk by the CLI.
   `tool.driver`, every `ruleId` resolving to a rule, `ruleIndex` in range)
   before it is written. A validation or write failure is exit 2.
 
+## Consent-based usage event
+
+The CLI can send one fixed usage event after a completed `scan` (exit `0` or the
+gate's exit `1`). It is off by default and only works with current-policy
+affirmative consent:
+
+```json
+{"schema":1,"event":"cli.completed"}
+```
+
+That is the entire body — no scan results, package or file names, findings,
+counts, timings, paths, identifiers or host details. The endpoint is fixed at
+`https://flutterguard.dev/api/events`; there is no flag, environment variable or
+config field to change it. Requests are bounded (1s connect, 2s total), never
+redirected, retried or queued to disk. A send failure can never change the exit
+code, stdout, stderr or published reports.
+
+On the first interactive scan the CLI asks on the console for consent. Only `y`
+or `yes` count as acceptance; `n`, `no`, EOF and anything else default to no.
+Acceptance is persisted before the event is sent, so it is not asked again; a
+decline is persisted too. The preference lives at
+`$XDG_CONFIG_HOME/flutterguard/analytics.json`, or
+`~/.config/flutterguard/analytics.json` when `XDG_CONFIG_HOME` is unset. It is a
+versioned, atomic write containing exactly `{"version":1,"consent":true}` (or
+`false`). Missing, unreadable, corrupt and other-version files stay off.
+
+Manage it explicitly without running a scan:
+
+```bash
+flutterguard analytics status    # report the current preference; sends nothing
+flutterguard analytics enable    # opt in; sends nothing
+flutterguard analytics disable   # revoke; sends nothing
+```
+
+None of the `analytics` commands emit an event; `enable` does not send one
+either. CI and other non-interactive invocations never prompt or send, even when
+a previous opt-in is stored — this includes `CI=true` and `GITHUB_ACTIONS=true`.
+The CLI does not infer consent from a buffered input stream.
+
+The network endpoint necessarily sees the source IP of the request. The
+application adds no identity or scan-derived header and the service does not
+store the IP, but the event is **not anonymous to network operators**; do not
+describe it as anonymous tracking.
+
 ## Continuous integration
 
 `.github/workflows/apk-scan.yml` checks out the repository, sets up JDK 17, runs

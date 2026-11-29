@@ -8,6 +8,7 @@ import kotlinx.coroutines.runBlocking
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.net.URI
 import java.nio.file.FileAlreadyExistsException
 import java.nio.file.Files
 import java.nio.file.Path
@@ -20,9 +21,94 @@ private class UsageException(message: String) : Exception(message)
 
 private class CliArgs(val input: File, val json: File, val sarif: File?, val failOnConfirmed: Boolean)
 
+/** Everything the production entry point injects so telemetry stays testable. */
+data class CliDeps(
+    val out: Appendable,
+    val err: Appendable,
+    val console: Appendable,
+    val readLine: () -> String?,
+    val isTerminal: () -> Boolean,
+    val isCi: () -> Boolean,
+    val configHome: Path,
+    val transport: (ByteArray) -> Unit,
+)
+
 fun main(args: Array<String>) {
-    kotlin.system.exitProcess(runCli(args, System.out, System.err))
+    val console = System.console()
+    val deps = CliDeps(
+        out = System.out,
+        err = System.err,
+        console = console?.writer() ?: System.out,
+        readLine = { console?.readLine() },
+        isTerminal = { console != null },
+        isCi = { ciFromEnv { name -> System.getenv(name) } },
+        configHome = defaultConfigDir(),
+        transport = { bytes -> nativePost(URI.create(PRODUCTION_URI), bytes) },
+    )
+    kotlin.system.exitProcess(runMain(args, deps))
 }
+
+/**
+ * Production-only wrapper around [runCli]. Telemetry is never called from
+ * [runCli] itself, so every existing direct caller stays entirely local.
+ */
+fun runMain(args: Array<String>, deps: CliDeps): Int {
+    if (args.firstOrNull() == "analytics") return runAnalytics(args, deps)
+    val code = runCli(args, deps.out, deps.err)
+    if (args.firstOrNull() == "scan" && (code == 0 || code == 1)) maybeSendTelemetry(deps)
+    return code
+}
+
+private fun runAnalytics(args: Array<String>, deps: CliDeps): Int {
+    val sub = args.getOrNull(1)
+    val store = ConsentStore(deps.configHome)
+    return when (sub) {
+        "status" -> {
+            val state = when (store.read()) {
+                Consent.OPTED_IN -> "enabled (policy $POLICY_VERSION)"
+                Consent.OPTED_OUT -> "disabled"
+                Consent.UNDECIDED -> "not set (off)"
+                Consent.INVALID -> "invalid preference (off)"
+            }
+            deps.console.appendLine("analytics: $state")
+            0
+        }
+        "enable", "disable" -> {
+            if (args.size != 2) {
+                deps.err.appendLine("flutterguard: analytics $sub takes no arguments")
+                2
+            } else if (!store.write(sub == "enable")) {
+                deps.err.appendLine("flutterguard: cannot persist analytics preference")
+                2
+            } else {
+                deps.console.appendLine("analytics: ${if (sub == "enable") "enabled" else "disabled"}")
+                0
+            }
+        }
+        else -> {
+            deps.err.appendLine("usage: flutterguard analytics status|enable|disable")
+            2
+        }
+    }
+}
+
+/** Prompt on the console writer only, persist before sending, isolate every failure. */
+private fun maybeSendTelemetry(deps: CliDeps) {
+    if (deps.isCi() || !deps.isTerminal()) return
+    val store = ConsentStore(deps.configHome)
+    var consent = store.read()
+    if (consent == Consent.UNDECIDED) {
+        deps.console.appendLine(CONSENT_PROMPT)
+        val answer = runCatching { deps.readLine() }.getOrNull()
+        val affirmative = answer?.trim()?.let { it.equals("y", true) || it.equals("yes", true) } == true
+        if (!store.write(affirmative)) return // fail closed: no send if persistence failed
+        if (!affirmative) return
+        consent = Consent.OPTED_IN
+    }
+    if (consent != Consent.OPTED_IN) return
+    runCatching { deps.transport(EVENT_BODY) }
+}
+
 
 /**
  * Testable entry point. Returns the process exit code; never calls exitProcess.
