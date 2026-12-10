@@ -1,0 +1,18 @@
+FlutterGuard 0.4.1 — a UI and detection-quality release.
+
+## What's new
+
+- **Dashboard-style Overview.** The first section of a scan report is now a compact dashboard: a prominent grade badge with legend, a proportional severity distribution bar, five severity tiles (Critical / High / Medium / Low / Info), and a confirmed / leads / inventory footer. Context strings and the grader note stay visible.
+- **Findings ordered by importance.** All findings are now sorted globally from critical to low, across every confidence group, with a confidence tag on each row so confirmed facts and leads are still distinguishable.
+- **Hardened benchmark fixture.** The local-only synthetic fixture now plants a deliberately hostile manifest (debuggable, cleartext, backups, sharedUserId, dangerous permission, exported service/receiver/provider, OAuth deep link) plus packaged synthetic credential assets covering the CRITICAL secret rules. It scans at grade **F** — 16 confirmed artifact facts, 31 leads, 3 inventory. Every value is fake and marked `FAKE`/`BENCHMARK`.
+- **MAN-CUSTOMPERM detection fix.** Compiled Android manifests store `protectionLevel` as an integer enum, so comparing it to the literal `"dangerous"` never matched on a real APK. The rule now masks the base protection level and treats `0x1` as dangerous, with a regression test.
+
+## Install
+
+Download `app-release.apk` below. This build is signed with the same `CN=FlutterGuard` certificate as 0.4.0 (SHA-256 `d620bde7628955dfc6576f29cbd364f073831f6dec87f20b9b88051e24ca7c59`), so it is an in-place update.
+
+APK SHA-256: `c056433407c0ec3e7c64b604439a2f0bf14b1b353f73c5076a9a592a5ed113c8`
+
+## Notes
+
+Leads are string patterns worth checking, not confirmed findings. Only confirmed artifact facts are graded; a grade is not a security guarantee.
